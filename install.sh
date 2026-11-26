@@ -10,6 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GEMINI_DIR="${HOME}/.gemini/config"
 PLUGIN_DIR="${GEMINI_DIR}/plugins/vorchestrator"
 SKILL_DIR="${GEMINI_DIR}/skills/vorchestrator"
+HERMES_DIR="${HOME}/.hermes"
+HERMES_SKILL_DIR="${HERMES_DIR}/skills/vorchestrator"
 PLUGINS_JSON="${GEMINI_DIR}/plugins.json"
 
 echo "🚀 [vorchestrator] Installing plugin and skill..."
@@ -22,6 +24,12 @@ ln -sfn "${SCRIPT_DIR}" "${PLUGIN_DIR}"
 # Symlink skill directory
 mkdir -p "${SKILL_DIR}"
 ln -sf "${SCRIPT_DIR}/skills/vorchestrator/SKILL.md" "${SKILL_DIR}/SKILL.md"
+
+# Symlink skill into Hermes if ~/.hermes exists
+if [[ -d "${HERMES_DIR}" ]]; then
+    mkdir -p "${HERMES_DIR}/skills"
+    ln -sfn "${SCRIPT_DIR}/skills/vorchestrator" "${HERMES_SKILL_DIR}"
+fi
 
 # Ensure registered in plugins.json if file exists
 if [[ -f "${PLUGINS_JSON}" ]]; then
@@ -50,3 +58,6 @@ fi
 echo "✅ [vorchestrator] Installation completed successfully!"
 echo "   Plugin: ${PLUGIN_DIR}"
 echo "   Skill:  ${SKILL_DIR}/SKILL.md"
+if [[ -d "${HERMES_DIR}" ]]; then
+    echo "   Hermes: ${HERMES_SKILL_DIR}"
+fi

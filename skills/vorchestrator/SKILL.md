@@ -173,3 +173,13 @@ Vorchestrator consumes reports and:
 1. Aggregates results
 2. Detects failures → triggers Coordinator Successor if 2+ failures
 3. Reports final summary to user
+
+## Local / Hermes Execution Backend
+
+When running locally via Ollama or Hermes Agent (`hermes`) instead of cloud quota pools, preserve the same role tiering and MCP schema pruning:
+
+| Role | Local / Hermes Model | MCP Config |
+|:---|:---|:---|
+| Scout | `qwen2.5:1.5b` / `qwen2.5-coder:7b` | `codegraph` only |
+| Worker | `qwen2.5-coder:7b` / `14b` | `toon` only |
+| Architect | `hermes moa` / `qwen2.5-coder:14b` | Full MCP suite (`codegraph`, `context-mode`, `toon`) |
