@@ -102,6 +102,9 @@ jobs:
             if python3 -m pytest --version >/dev/null 2>&1; then
               echo "Running pytest..."
               python3 -m pytest
+            elif [ -f pytest.ini ] || { [ -f pyproject.toml ] && grep -q 'pytest' pyproject.toml; }; then
+              echo "Error: pytest is declared by this project but is not installed; refusing unittest fallback (it would run zero pytest-style tests)." >&2
+              exit 1
             else
               echo "Running Python unittest discovery..."
               python3 -m unittest discover -b
