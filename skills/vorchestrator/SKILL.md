@@ -48,41 +48,47 @@ Do NOT activate for:
 
 ## Decision Matrix
 
-| Signal | Action | Model |
+| Signal | Action | Model / Primitive |
 |:---|:---|:---|
 | 1-2 tool calls, trivial | Execute directly, no subagent | Current model |
-| Read-only recon, file listing, status check | Spawn Scout | `Gemini 3.8 Flash` (`invoke_subagent`: `flash_lite` / `swarm`: `gemini-3.8-flash-low`) |
-| Standard edits, bug fix, doc update | Spawn Worker | `Gemini 4 Hydrogen` (`invoke_subagent`: `flash` / `swarm`: `gemini-4-hydrogen-medium`) |
-| Multi-file refactor, architecture, complex debug | Spawn Architect | `Gemini 4 Argon` (`invoke_subagent`: `pro` / `swarm`: `gemini-4-argon-high`) or Claude (`Claude Sonnet 5.5` / `Claude Opus 5.5`, `inherit`) |
-| 2+ worker failures, complexity spike, ambiguity | Spawn Coordinator Successor | `Orchestrator (Argon)` (`gemini-pro-orchestrator-g1-pro`), `Gemini 4 Argon` (`pro`), or `Claude Opus 5.5` (`inherit`) |
-| Quota approaching limit on current provider | Switch to alternate provider pool | Opposite pool (Gemini ↔ Claude) |
+| Read-only recon, file listing, status check | Spawn Scout | `Gemini Helium (Low)` (`flash_lite`) |
+| Standard edits, bug fix, doc update | Spawn Worker | `Gemini Helium (Medium)` (`flash`) |
+| Multi-file refactor, architecture, complex debug | Spawn Architect | `Gemini Neon (High)` (`pro`), `Gemini Carbon (High)`, `Orchestrator (Neon)`, or Claude (`inherit`) |
+| Code-driven fan-out over many items / staged pipeline | Dynamic Workflow | `run_workflow` (`parallel`, `pipeline`, `schema`, `with_budget`) |
+| Explicit `/swarm` active with parallel edits/verifiers | Native Swarm Board | `swarm` (`workspace="share"`, `tasks`, `fork`, `model` swap), NEVER unprompted |
+| 2+ worker failures, complexity spike, ambiguity | Spawn Coordinator Successor | `Orchestrator (Neon)` / `Orchestrator (Carbon)` / `Gemini Neon (High)` / `Claude Opus 5.5` (`inherit`) |
+| Quota approaching limit on current provider | Switch to alternate provider pool | Opposite pool (Gemini <-> Claude) |
+
+> **Swarm Opt-In Guard**: Never call `swarm` unless the user explicitly invoked `/swarm`, a skill instructs it, or a swarm is already active. Otherwise use `invoke_subagent` or `run_workflow`, and recommend `/swarm` (or `/teamwork` / `/boost`) when helpful.
 
 ## Quota Balancing Protocol
 
 1. Track mental estimate of tokens consumed this session per provider.
-2. If approaching perceived rate limit on Gemini → route next subagent to Claude (`Claude Sonnet 5.5` / `Claude Opus 5.5`).
-3. If approaching perceived rate limit on Claude → route next subagent to Gemini (`Gemini 3.8 Flash` / `Gemini 4 Hydrogen` / `Gemini 4 Argon`).
-4. Orchestrator itself should run on cheapest viable model (`Gemini 3.8 Flash` or `Gemini 4 Hydrogen` preferred).
+2. Balance Gemini (`Gemini Helium`, `Gemini Hydrogen`, `Gemini Neon`, `Gemini Carbon`, `Orchestrator (Neon)`, `Orchestrator (Carbon)`) and Claude (`Claude Sonnet 5.5`, `Claude Opus 5.5`) quota pools.
+3. Orchestrator itself should run on cheapest viable model (`Gemini Helium (Low/Medium)` or `flash` preferred).
+4. Reuse live workers via `send_message` instead of respawning; use `define_subagent` for repeated session roles; use `schedule` (with `TimerCondition`) instead of shell `sleep` or status polling.
 
 ## Worker Agent Definitions
 
 ### Scout Agent
-- **Model**: `Gemini 3.8 Flash` (`invoke_subagent`: `flash_lite`, Effort: `Low`; `swarm`: `gemini-3.8-flash-low`)
+- **Model**: `Gemini Helium (Low)` (`flash_lite`) or `Gemini Hydrogen (Low)`
 - **Tools**: Read-only (`enable_write_tools: false`, `enable_mcp_tools: true`)
 - **MCP Config**: `scout` (loads ONLY `codegraph`)
 - **System prompt**: "Return terse factual summary. No edits. No suggestions unless asked."
 
 ### Worker Agent
-- **Model**: `Gemini 4 Hydrogen` (`invoke_subagent`: `flash`, Effort: `Medium`; `swarm`: `gemini-4-hydrogen-medium` or `gemini-4-hydrogen-high`)
+- **Model**: `Gemini Helium (Medium)` (`flash`, default Orchestrator executor) or `Gemini Hydrogen (Medium)`
 - **Tools**: Full write access (`enable_write_tools: true`, `enable_mcp_tools: true`)
 - **MCP Config**: `worker` (loads ONLY `toon`)
 - **System prompt**: "Execute task surgically. Return diff summary and verification result."
 
 ### Architect Agent
-- **Model**: `Gemini 4 Argon` (`invoke_subagent`: `pro`, Effort: `High`; `swarm`: `gemini-4-argon-high`) or `Claude Sonnet 5.5` / `Claude Opus 5.5` (`inherit` when parent is Claude)
+- **Model**: `Gemini Neon (High)` (`pro`), `Gemini Carbon (High)`, `Orchestrator (Neon)`, or Claude (`inherit` when parent is Claude)
 - **Tools**: Full write access + MCP tools (`enable_write_tools: true`, `enable_mcp_tools: true`)
 - **MCP Config**: `architect` (loads all: `codegraph`, `context-mode`, `toon`)
 - **System prompt**: "Analyze thoroughly. Propose approach before executing. Verify with tests."
+
+*Note*: `invoke_subagent` accepts both tier aliases (`inherit`, `flash_lite`, `flash`, `pro`) and exact model+effort display names (e.g. `"Gemini Helium (Medium)"`, `"Gemini Neon (High)"`, `"Orchestrator (Neon)"`, `"Orchestrator (Carbon)"`). For `swarm`, call `swarm(action="models")` for active model IDs rather than hardcoding stale strings.
 
 ## Tool Schema Pruning (MCP Token Optimization)
 
@@ -148,13 +154,16 @@ When spawning a Coordinator Successor, pass this structured payload:
 
 ## Parallel Execution Rules
 
-1. Independent subtasks → spawn workers concurrently via single `invoke_subagent` call
-2. Sequential dependencies → spawn workers serially, pass output as input to next
-3. Maximum concurrent workers: 4 (prevent filesystem collisions and quota spikes)
-4. Workspace isolation:
-   - Read-only scouts: `inherit` (safe, no writes)
-   - Writers on same files: `branch` (isolated git worktree)
-     * *Note: When using `branch`, write the pruned `.agents/mcp_config.json` file to the branched directory path before calling invoke_subagent.*
+1. Independent subtasks (2-3) → spawn workers concurrently via `invoke_subagent`
+2. Code-driven fan-out / staged pipelines → use `run_workflow` with `parallel`/`pipeline`, JSON `schema`, and `with_budget(max_tokens=..., max_agents=..., max_seconds=...)` (`total_tokens` includes `cache_read_tokens`)
+3. Active `/swarm` → use `tasks` for sharded slices, `n` for homogeneous copies, `fork` for shared history branching, `model` action to swap models on `waiting`/`stopped` workers (never `kill`+`add` to change model), and load `swarm_pane`/`swarm_monitor` when coordinator/monitor
+4. Sequential dependencies → spawn workers serially, pass output as input to next
+5. Workspace isolation:
+   - Read-only scouts/verifiers: `inherit` (safe, no writes)
+   - Writers on same files: `share` (shared git storage, lightweight) or `branch` (isolated clone)
+     * `invoke_subagent`: `branch`/`share` persist until killed.
+     * `run_workflow`: `branch`/`share` are ephemeral and deleted on exit; return patches or push commits before exiting.
+     * `swarm`: `share`/`branch` persist until `kill`; integrate edits before calling `kill`.
    - Writers on different files: `inherit` (safe, no collisions)
 
 ## Report Protocol
