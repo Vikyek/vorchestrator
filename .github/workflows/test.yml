@@ -54,7 +54,7 @@ jobs:
             if ! command -v shellcheck >/dev/null 2>&1; then
               sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
             fi
-            echo "$sh_files" | xargs shellcheck -S warning || true
+            echo "$sh_files" | tr '\n' '\0' | xargs -0 shellcheck -S warning || true
           fi
 
       - name: Validate scdoc manpages
@@ -81,7 +81,7 @@ jobs:
               sudo apt-get update -qq && sudo apt-get install -y -qq bats
             fi
             echo "Running bats test suite..."
-            find . -maxdepth 4 -name '*.bats' -not -path './.git/*' | sort | xargs bats
+            find . -maxdepth 4 -name '*.bats' -not -path './.git/*' -print0 | sort -z | xargs -0 bats
           elif [ -f Cargo.toml ]; then
             echo "Running cargo test..."
             cargo test --locked || cargo test
