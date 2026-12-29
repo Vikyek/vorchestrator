@@ -87,7 +87,11 @@ jobs:
             cargo test --locked || cargo test
           elif [ -f package.json ] && python3 -c "import json, sys; d = json.load(open('package.json')); s = d.get('scripts', {}).get('test', ''); sys.exit(0 if s and 'no test specified' not in s else 1)"; then
             echo "Running npm test..."
-            npm ci
+            if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
+              npm ci
+            else
+              npm install
+            fi
             npm test
           elif [ -f pyproject.toml ] || [ -f pytest.ini ] || [ -f requirements.txt ] || find . -maxdepth 3 \( -name 'test_*.py' -o -name '*_test.py' \) | grep -q .; then
             if [ -f requirements.txt ]; then
